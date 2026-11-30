@@ -1,3 +1,5 @@
+## [5.1.1](https://github.com/device-management-toolkit/ui-toolkit-react/compare/v5.1.0...v5.1.1) (2026-11-30)
+
 # [5.1.0](https://github.com/device-management-toolkit/ui-toolkit-react/compare/v5.0.10...v5.1.0) (2026-11-20)
 
 
