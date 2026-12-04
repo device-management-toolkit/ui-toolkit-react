@@ -27,9 +27,32 @@ import {
   KeyBoardHelper,
   RedirectorConfig
 } from '@device-management-toolkit/ui-toolkit/core'
+import * as toolkit from '@device-management-toolkit/ui-toolkit/core'
 import { Header } from './Header'
 import { PureCanvas } from './PureCanvas'
+import { logger } from '../../utils/logger'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
+
+interface WorkerSession {
+  start: (
+    bpp: number,
+    events: {
+      send: (data: string) => void
+      ready: (width: number, height: number) => void
+      error: (message: string) => void
+    }
+  ) => void
+  push: (data: string) => void
+  stop: () => void
+  dispose: () => void
+}
+
+function createWorkerSession(canvas: HTMLCanvasElement): WorkerSession | null {
+  // Older published toolkit versions use the main-thread fallback.
+  const adapter = Reflect.get(toolkit, 'LegacyKvmWorker') as
+    { create: (canvas: HTMLCanvasElement) => WorkerSession | null } | undefined
+  return adapter?.create(canvas) ?? null
+}
 
 // Default styles for the KVM container
 const DEFAULT_CONTAINER_STYLES: React.CSSProperties = {
@@ -93,6 +116,8 @@ export const KVM: React.FC<KVMProps> = ({
   const mouseHelperRef = useRef<MouseHelper | null>(null)
   const keyboardRef = useRef<KeyBoardHelper | null>(null)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const workerRef = useRef<WorkerSession | null | undefined>(undefined)
 
   const cancelReconnect = useCallback((): void => {
     if (reconnectTimerRef.current != null) {
@@ -108,6 +133,7 @@ export const KVM: React.FC<KVMProps> = ({
     keyboardRef.current = null
     mouseHelperRef.current?.UnGrabMouseInput()
     mouseHelperRef.current = null
+    workerRef.current?.stop()
     redirector?.stop()
     const ctx = ctxRef.current
     ctx?.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -115,9 +141,18 @@ export const KVM: React.FC<KVMProps> = ({
 
   const startKVM = useCallback((): void => {
     if (redirectorRef.current != null) return
-    const ctx = ctxRef.current
-    if (ctx == null) return
-    const desktop = new AMTDesktop(ctx)
+    const canvas = canvasRef.current
+    if (canvas == null) return
+    // Transfer before requesting a 2D context. The first connection owns
+    // the transfer, so React's mount/cleanup replay never transfers twice.
+    if (workerRef.current === undefined) {
+      workerRef.current = createWorkerSession(canvas)
+    }
+    const worker = workerRef.current
+    const ctx = worker == null ? canvas.getContext('2d') : null
+    if (worker == null && ctx == null) return
+    ctxRef.current = ctx
+    const desktop = new AMTDesktop(ctx ?? { canvas })
     const config: RedirectorConfig = {
       mode: 'kvm',
       protocol: Protocol.KVM,
@@ -144,10 +179,33 @@ export const KVM: React.FC<KVMProps> = ({
     desktop.onSend = redirector.send.bind(redirector)
     redirector.onProcessData = desktop.processData.bind(desktop)
     redirector.onSendKvmData = desktop.onSendKvmData.bind(desktop)
-    const processor = new DataProcessor(redirector, desktop)
-    desktop.onProcessData = processor.processData.bind(processor)
-    redirector.onStart = desktop.start.bind(desktop)
-    redirector.onNewState = desktop.onStateChange.bind(desktop)
+    if (worker == null) {
+      const processor = new DataProcessor(redirector, desktop)
+      desktop.onProcessData = processor.processData.bind(processor)
+      redirector.onStart = desktop.start.bind(desktop)
+      redirector.onNewState = desktop.onStateChange.bind(desktop)
+    } else {
+      desktop.onProcessData = (data) => worker.push(data)
+      redirector.onStart = () => {
+        desktop.start()
+        worker.start(desktop.bpp, {
+          send: (data) => redirector.send(data),
+          ready: (width, height) => {
+            desktop.state = 4
+            desktop.rotation = 0
+            desktop.ScreenWidth = desktop.width = desktop.rwidth = width
+            desktop.ScreenHeight = desktop.height = desktop.rheight = height
+          },
+          error: (message) => {
+            logger.warn(message)
+            redirector.onError()
+          }
+        })
+      }
+      redirector.onNewState = (state) => {
+        if (state === 0 && redirectorRef.current === redirector) worker.stop()
+      }
+    }
     redirector.onStateChanged = (_redirector, state) => {
       if (redirectorRef.current !== redirector) return
       if (state === 0) {
@@ -189,8 +247,8 @@ export const KVM: React.FC<KVMProps> = ({
     [cancelReconnect, kvmstate, releaseConnection, startKVM]
   )
 
-  const saveContext = useCallback((ctx: CanvasRenderingContext2D): void => {
-    ctxRef.current = ctx
+  const saveCanvas = useCallback((canvas: HTMLCanvasElement): void => {
+    canvasRef.current = canvas
   }, [])
 
   // Toggles KVM connection on/off based on current state
@@ -223,6 +281,13 @@ export const KVM: React.FC<KVMProps> = ({
     releaseConnection
   ])
 
+  useEffect(() => {
+    return () => {
+      workerRef.current?.dispose()
+      workerRef.current = undefined
+    }
+  }, [])
+
   const forwardMouseMove = useCallback((event: MouseEvent): void => {
     mouseHelperRef.current?.mousemove(event)
   }, [])
@@ -254,7 +319,7 @@ export const KVM: React.FC<KVMProps> = ({
       )}
       <PureCanvas
         key='kvm_comp'
-        contextRef={saveContext}
+        elementRef={saveCanvas}
         canvasHeight={canvasHeight}
         canvasWidth={canvasWidth}
         className={canvasClassName}
