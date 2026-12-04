@@ -125,7 +125,6 @@ const App: React.FC = () => {
               <KVM
                 {...componentProps}
                 autoConnect
-                mouseDebounceTime={200}
                 canvasHeight='480px'
                 canvasWidth='100%'
                 containerStyle={{
