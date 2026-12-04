@@ -84,14 +84,12 @@ describe('EncodingOptions', () => {
   })
 
   /**
-   * Dropdown is disabled when connected (state=2)
+   * Dropdown is disabled while the connection opens (state=1)
    *
-   * Changing encoding during an active KVM session would disrupt
-   * the connection. The dropdown should be disabled to prevent users
-   * from attempting to change encoding mid-session.
+   * The dropdown is disabled while the connection opens.
    */
-  it('should disable select when connected (state 2)', () => {
-    mockGetConnectState.mockReturnValue(2) // 2 = connected
+  it('should disable select while connecting (state 1)', () => {
+    mockGetConnectState.mockReturnValue(1) // 1 = connecting
 
     render(
       <EncodingOptions
@@ -101,6 +99,18 @@ describe('EncodingOptions', () => {
     )
 
     expect(screen.getByRole('combobox')).toBeDisabled()
+  })
+
+  it('allows selecting a new encoding while connected', () => {
+    mockGetConnectState.mockReturnValue(2)
+    render(
+      <EncodingOptions
+        changeEncoding={mockChangeEncoding}
+        getConnectState={mockGetConnectState}
+      />
+    )
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
+    expect(mockChangeEncoding).toHaveBeenCalledWith(2)
   })
 
   /**

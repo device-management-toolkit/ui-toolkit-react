@@ -260,9 +260,12 @@ describe('KVM', () => {
   it('should stop KVM when deviceId changes', () => {
     const stopSpy = vi.spyOn(AMTKvmDataRedirector.prototype, 'stop')
 
-    const { rerender } = render(<KVM {...defaultProps} />)
+    const { rerender } = render(<KVM {...defaultProps} autoConnect={true} />)
+    fireEvent.click(screen.getByText('Connect'))
 
-    rerender(<KVM {...defaultProps} deviceId='new-device-id' />)
+    rerender(
+      <KVM {...defaultProps} autoConnect={true} deviceId='new-device-id' />
+    )
 
     expect(stopSpy).toHaveBeenCalled()
 
