@@ -113,7 +113,7 @@ export const KVM: React.FC<KVMProps> = ({
   const encodingRef = useRef(1)
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
   const redirectorRef = useRef<AMTKvmDataRedirector | null>(null)
-  const mouseHelperRef = useRef<MouseHelper | null>(null)
+  const mouseHelperRef = useRef<(MouseHelper & { wheel?: (event: WheelEvent) => boolean }) | null>(null)
   const keyboardRef = useRef<KeyBoardHelper | null>(null)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -292,6 +292,10 @@ export const KVM: React.FC<KVMProps> = ({
     mouseHelperRef.current?.mousemove(event)
   }, [])
 
+  const forwardWheel = useCallback((event: WheelEvent): void => {
+    mouseHelperRef.current?.wheel?.(event)
+  }, [])
+
   // Returns current connection state for child components
   const getConnectState = useCallback(() => kvmstate, [kvmstate])
 
@@ -320,6 +324,7 @@ export const KVM: React.FC<KVMProps> = ({
       <PureCanvas
         key='kvm_comp'
         elementRef={saveCanvas}
+        nativeWheel={forwardWheel}
         canvasHeight={canvasHeight}
         canvasWidth={canvasWidth}
         className={canvasClassName}
