@@ -54,9 +54,10 @@ vi.mock('./Header', () => ({
 vi.mock('./PureCanvas', async () => {
   // `vi.mock` is hoisted above the import statements, so the factory must not
   // close over top-level bindings -- import React inside the factory instead.
-  const { useEffect } = await import('react')
+  const { useEffect, useRef } = await import('react')
   return {
-    PureCanvas: ({ contextRef }: any) => {
+    PureCanvas: ({ contextRef, elementRef }: any) => {
+      const canvas = useRef<HTMLCanvasElement>(null)
       useEffect(() => {
         // Simulate context ref callback with a mock context
         // This mimics what happens when the real canvas mounts
@@ -64,9 +65,10 @@ vi.mock('./PureCanvas', async () => {
           clearRect: vi.fn(),
           canvas: { height: 768, width: 1366 }
         }
-        contextRef(mockCtx)
-      }, [contextRef])
-      return <canvas data-testid='mock-canvas' />
+        if (canvas.current != null) elementRef?.(canvas.current)
+        contextRef?.(mockCtx)
+      }, [contextRef, elementRef])
+      return <canvas ref={canvas} data-testid='mock-canvas' />
     }
   }
 })

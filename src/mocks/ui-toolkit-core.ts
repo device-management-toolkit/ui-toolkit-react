@@ -72,10 +72,29 @@ export class AMTDesktop {
 
   constructor(public ctx: CanvasRenderingContext2D | null) {}
 
-  processData(data: string): void {}
+  processData(data: string): void {
+    this.onProcessData?.(data)
+  }
   start(): void {}
   onStateChange(state: number): void {}
   onSendKvmData(data: string): void {}
+}
+
+export class LegacyKvmWorker {
+  static create(canvas: HTMLCanvasElement): LegacyKvmWorker | null {
+    return null
+  }
+  start(
+    bpp: number,
+    events: {
+      send: (data: string) => void
+      ready: (width: number, height: number) => void
+      error: (message: string) => void
+    }
+  ): void {}
+  push(data: string): void {}
+  stop(): void {}
+  dispose(): void {}
 }
 
 export class DataProcessor {

@@ -40,7 +40,8 @@ const getCanvasStyles = (
 
 // Props for the PureCanvas component
 export interface PureCanvasProps {
-  contextRef: (ctx: CanvasRenderingContext2D) => void // Callback to receive canvas 2D context
+  contextRef?: (ctx: CanvasRenderingContext2D) => void // Callback to receive canvas 2D context
+  elementRef?: (canvas: HTMLCanvasElement) => void // Callback for renderer-owned contexts
   mouseDown: (event: React.MouseEvent) => void // Mouse button press handler
   mouseUp: (event: React.MouseEvent) => void // Mouse button release handler
   mouseMove?: (event: React.MouseEvent) => void // React mouse movement handler
@@ -54,6 +55,7 @@ export interface PureCanvasProps {
 export const PureCanvas: React.FC<PureCanvasProps> = memo(
   ({
     contextRef,
+    elementRef,
     mouseDown,
     mouseUp,
     mouseMove,
@@ -69,7 +71,10 @@ export const PureCanvas: React.FC<PureCanvasProps> = memo(
     // Initialize canvas context on mount and pass to parent via callback
     useEffect(() => {
       const canvas = canvasRef.current
-      if (canvas?.getContext !== undefined) {
+      if (canvas == null) return
+      if (elementRef != null) {
+        elementRef(canvas)
+      } else if (contextRef != null) {
         try {
           const ctx = canvas.getContext('2d')
           if (ctx !== null) {
@@ -79,7 +84,7 @@ export const PureCanvas: React.FC<PureCanvasProps> = memo(
           // Handle error silently
         }
       }
-    }, [contextRef])
+    }, [contextRef, elementRef])
 
     useEffect(() => {
       const canvas = canvasRef.current
