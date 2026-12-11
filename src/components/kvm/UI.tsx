@@ -19,10 +19,7 @@
  */
 
 import {
-  IDataProcessor,
-  IKvmDataCommunicator,
   DataProcessor,
-  Desktop,
   AMTKvmDataRedirector,
   AMTDesktop,
   Protocol,
@@ -32,7 +29,6 @@ import {
 } from '@device-management-toolkit/ui-toolkit/core'
 import { Header } from './Header'
 import { PureCanvas } from './PureCanvas'
-import { logger } from '../../utils/logger'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 
 // Default styles for the KVM container
@@ -42,6 +38,8 @@ const DEFAULT_CONTAINER_STYLES: React.CSSProperties = {
   padding: 0,
   boxSizing: 'border-box'
 }
+
+const ENCODING_RECONNECT_DELAY_MS = 800
 
 // Props for the KVM component
 export interface KVMProps {
@@ -89,207 +87,111 @@ export const KVM: React.FC<KVMProps> = ({
 }) => {
   // Connection state: 0=disconnected, 1=connecting, 2=connected
   const [kvmstate, setKvmstate] = useState<number>(0)
-  // Current encoding option: 1=RLE8, 2=RLE16
-  const [encodingOption, setEncodingOption] = useState<number>(1)
+  const encodingRef = useRef(1)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const redirectorRef = useRef<AMTKvmDataRedirector | null>(null)
+  const mouseHelperRef = useRef<MouseHelper | null>(null)
+  const keyboardRef = useRef<KeyBoardHelper | null>(null)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Refs to hold instances across renders
-  const moduleRef = useRef<Desktop | null>(null) // AMT desktop renderer
-  const dataProcessorRef = useRef<IDataProcessor | null>(null) // Processes incoming data
-  const redirectorRef = useRef<IKvmDataCommunicator | null>(null) // WebSocket connection
-  const mouseHelperRef = useRef<MouseHelper | null>(null) // Mouse event handler
-  const keyboardRef = useRef<KeyBoardHelper | null>(null) // Keyboard event handler
-  const desktopSettingsChangeRef = useRef<boolean>(false) // Flag for settings change reconnect
-  const ctxRef = useRef<CanvasRenderingContext2D | null>(null) // Canvas 2D context
-  const prevDeviceIdRef = useRef<string | null>(deviceId) // Track device changes
-
-  // Callback fired when WebSocket connection state changes.
-  // Handles auto-reconnect after desktop settings change.
-  const OnConnectionStateChange = useCallback(
-    (redirector: IKvmDataCommunicator, state: number): void => {
-      if (redirectorRef.current !== redirector) return
-      if (state === 0) mouseHelperRef.current?.UnGrabMouseInput()
-      const stateNames = ['disconnected', 'connecting', 'connected']
-      logger.log('KVM connection state changed:', stateNames[state] ?? state)
-      setKvmstate(state)
-      // If settings changed and connection dropped, auto-reconnect after delay
-      if (desktopSettingsChangeRef.current && state === 0) {
-        desktopSettingsChangeRef.current = false
-        setTimeout(() => {
-          if (redirectorRef.current !== null) {
-            redirectorRef.current.start(WebSocket)
-          }
-          if (keyboardRef.current !== null) keyboardRef.current.GrabKeyInput()
-        }, 2000)
-      }
-    },
-    []
-  )
-
-  // Cleanup function to reset all refs and clear canvas
-  const cleanUp = useCallback((): void => {
-    mouseHelperRef.current?.UnGrabMouseInput()
-    moduleRef.current = null
-    dataProcessorRef.current = null
-    redirectorRef.current = null
-    mouseHelperRef.current = null
-    keyboardRef.current = null
-    if (ctxRef.current !== null) {
-      ctxRef.current.clearRect(
-        0,
-        0,
-        ctxRef.current.canvas.height,
-        ctxRef.current.canvas.width
-      )
+  const cancelReconnect = useCallback((): void => {
+    if (reconnectTimerRef.current != null) {
+      clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
     }
   }, [])
 
-  // Ref to store init function for error handler callback (avoids stale closure)
-  const initRef = useRef<() => void>(() => {})
-
-  /**
-   * Initializes all KVM components:
-   * - AMTDesktop: Renders remote screen to canvas
-   * - AMTKvmDataRedirector: Manages WebSocket connection
-   * - DataProcessor: Processes incoming KVM data
-   * - MouseHelper: Handles mouse events and sends to device
-   * - KeyBoardHelper: Captures keyboard input and sends to device
-   */
-  const init = useCallback((): void => {
-    if (ctxRef.current === null) {
-      logger.warn('KVM init called but canvas context is null')
-      return
-    }
-    logger.log('KVM initializing for device:', deviceId)
-    const deviceUuid: string = deviceId != null ? deviceId : ''
-    const server: string =
-      mpsServer != null ? mpsServer.replace('http', 'ws') : ''
-    const debounceTime = Math.max(33, mouseDebounceTime)
+  const releaseConnection = useCallback((): void => {
+    const redirector = redirectorRef.current
+    redirectorRef.current = null
+    keyboardRef.current?.UnGrabKeyInput()
+    keyboardRef.current = null
     mouseHelperRef.current?.UnGrabMouseInput()
+    mouseHelperRef.current = null
+    redirector?.stop()
+    const ctx = ctxRef.current
+    ctx?.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  }, [])
+
+  const startKVM = useCallback((): void => {
+    if (redirectorRef.current != null) return
+    const ctx = ctxRef.current
+    if (ctx == null) return
+    const desktop = new AMTDesktop(ctx)
     const config: RedirectorConfig = {
       mode: 'kvm',
       protocol: Protocol.KVM,
       fr: new FileReader(),
-      host: deviceUuid,
+      host: deviceId ?? '',
       port: 16994,
       user: '',
       pass: '',
       tls: 0,
       tls1only: 0,
-      authToken: authToken,
-      server: server
+      authToken,
+      server: mpsServer?.replace('http', 'ws') ?? ''
     }
-    moduleRef.current = new AMTDesktop(ctxRef.current)
-    redirectorRef.current = new AMTKvmDataRedirector(config)
-    dataProcessorRef.current = new DataProcessor(
-      redirectorRef.current,
-      moduleRef.current
-    )
+    const redirector = new AMTKvmDataRedirector(config)
+    redirectorRef.current = redirector
+    const keyboard = new KeyBoardHelper(desktop, redirector)
+    keyboardRef.current = keyboard
     mouseHelperRef.current = new MouseHelper(
-      moduleRef.current,
-      redirectorRef.current,
-      debounceTime
+      desktop,
+      redirector,
+      Math.max(33, mouseDebounceTime)
     )
-    keyboardRef.current = new KeyBoardHelper(
-      moduleRef.current,
-      redirectorRef.current
-    )
-
-    redirectorRef.current.onProcessData = moduleRef.current.processData.bind(
-      moduleRef.current
-    )
-    redirectorRef.current.onStart = moduleRef.current.start.bind(
-      moduleRef.current
-    )
-    redirectorRef.current.onNewState = moduleRef.current.onStateChange.bind(
-      moduleRef.current
-    )
-    redirectorRef.current.onSendKvmData = moduleRef.current.onSendKvmData.bind(
-      moduleRef.current
-    )
-    redirectorRef.current.onStateChanged = OnConnectionStateChange
-    redirectorRef.current.onError = () => {
-      cleanUp()
-      initRef.current()
-    }
-    moduleRef.current.onSend = redirectorRef.current.send.bind(
-      redirectorRef.current
-    )
-    moduleRef.current.onProcessData = dataProcessorRef.current.processData.bind(
-      dataProcessorRef.current
-    )
-    moduleRef.current.bpp = encodingOption
-  }, [
-    deviceId,
-    mpsServer,
-    authToken,
-    mouseDebounceTime,
-    encodingOption,
-    OnConnectionStateChange,
-    cleanUp
-  ])
-
-  // Keep initRef in sync with init (for error handler callback)
-  useEffect(() => {
-    initRef.current = init
-  }, [init])
-
-  // Resets and reinitializes all KVM components
-  const reset = useCallback((): void => {
-    cleanUp()
-    init()
-  }, [cleanUp, init])
-
-  // Callback from PureCanvas - saves canvas context and initializes KVM
-  const saveContext = useCallback(
-    (ctx: CanvasRenderingContext2D): void => {
-      ctxRef.current = ctx
-      init()
-    },
-    [init]
-  )
-
-  // Starts the KVM WebSocket connection and captures keyboard input
-  const startKVM = useCallback((): void => {
-    logger.log('KVM starting connection')
-    if (redirectorRef.current !== null) {
-      redirectorRef.current.start(WebSocket)
-    }
-    if (keyboardRef.current !== null) keyboardRef.current.GrabKeyInput()
-  }, [])
-
-  // Stops KVM connection, releases keyboard capture, and resets components
-  const stopKVM = useCallback((): void => {
-    logger.log('KVM stopping connection')
-    if (redirectorRef.current !== null) redirectorRef.current.stop()
-    if (keyboardRef.current !== null) keyboardRef.current.UnGrabKeyInput()
-    reset()
-  }, [reset])
-
-  // Handles encoding changes - triggers reconnect if currently connected
-  const changeDesktopSettings = useCallback(
-    (settings: { encoding: number | string }): void => {
-      if (kvmstate === 2) {
-        desktopSettingsChangeRef.current = true
-        if (moduleRef.current !== null) {
-          moduleRef.current.bpp =
-            typeof settings.encoding === 'string'
-              ? parseInt(settings.encoding)
-              : settings.encoding
-        }
-        stopKVM()
-      } else {
-        const newEncoding =
-          typeof settings.encoding === 'string'
-            ? parseInt(settings.encoding)
-            : settings.encoding
-        setEncodingOption(newEncoding)
-        if (moduleRef.current !== null) {
-          moduleRef.current.bpp = newEncoding
-        }
+    desktop.bpp = encodingRef.current
+    desktop.onSend = redirector.send.bind(redirector)
+    redirector.onProcessData = desktop.processData.bind(desktop)
+    redirector.onSendKvmData = desktop.onSendKvmData.bind(desktop)
+    const processor = new DataProcessor(redirector, desktop)
+    desktop.onProcessData = processor.processData.bind(processor)
+    redirector.onStart = desktop.start.bind(desktop)
+    redirector.onNewState = desktop.onStateChange.bind(desktop)
+    redirector.onStateChanged = (_redirector, state) => {
+      if (redirectorRef.current !== redirector) return
+      if (state === 0) {
+        redirectorRef.current = null
+        keyboard.UnGrabKeyInput()
+        keyboardRef.current = null
+        mouseHelperRef.current?.UnGrabMouseInput()
+        mouseHelperRef.current = null
       }
+      setKvmstate(state)
+    }
+    redirector.onError = () => {
+      if (redirectorRef.current !== redirector) return
+      releaseConnection()
+      setKvmstate(0)
+    }
+    redirector.start(WebSocket)
+    if (redirectorRef.current === redirector) keyboard.GrabKeyInput()
+  }, [authToken, deviceId, mouseDebounceTime, mpsServer, releaseConnection])
+
+  const stopKVM = useCallback((): void => {
+    cancelReconnect()
+    releaseConnection()
+    setKvmstate(0)
+  }, [cancelReconnect, releaseConnection])
+
+  const changeDesktopSettings = useCallback(
+    ({ encoding }: { encoding: number }): void => {
+      if (encodingRef.current === encoding) return
+      encodingRef.current = encoding
+      if (kvmstate !== 2) return
+      cancelReconnect()
+      releaseConnection()
+      reconnectTimerRef.current = setTimeout(() => {
+        reconnectTimerRef.current = null
+        startKVM()
+      }, ENCODING_RECONNECT_DELAY_MS)
     },
-    [kvmstate, stopKVM]
+    [cancelReconnect, kvmstate, releaseConnection, startKVM]
   )
+
+  const saveContext = useCallback((ctx: CanvasRenderingContext2D): void => {
+    ctxRef.current = ctx
+  }, [])
 
   // Toggles KVM connection on/off based on current state
   const handleConnectClick = useCallback(
@@ -305,20 +207,21 @@ export const KVM: React.FC<KVMProps> = ({
     [kvmstate, startKVM, stopKVM]
   )
 
-  // Cleanup on component unmount
+  // Cancel an old session before using a new device, relay, or token.
   useEffect(() => {
+    setKvmstate(0)
     return () => {
-      stopKVM()
+      cancelReconnect()
+      releaseConnection()
     }
-  }, [])
-
-  // Stop KVM and reset when device changes
-  useEffect(() => {
-    if (prevDeviceIdRef.current !== deviceId) {
-      stopKVM()
-      prevDeviceIdRef.current = deviceId
-    }
-  }, [deviceId, stopKVM])
+  }, [
+    deviceId,
+    mpsServer,
+    authToken,
+    mouseDebounceTime,
+    cancelReconnect,
+    releaseConnection
+  ])
 
   const forwardMouseMove = useCallback((event: MouseEvent): void => {
     mouseHelperRef.current?.mousemove(event)

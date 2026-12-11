@@ -10,8 +10,8 @@
  * - RLE8: 8-bit Run Length Encoding (lower bandwidth, less color depth)
  * - RLE16: 16-bit Run Length Encoding (higher bandwidth, better colors)
  *
- * The dropdown is disabled when connected (state=2) to prevent
- * encoding changes during an active session.
+ * Changing encoding during an active session reconnects KVM.
+ * The dropdown is disabled while the connection is opening.
  */
 
 import React, { useState } from 'react'
@@ -24,15 +24,15 @@ const DEFAULT_CONTAINER_STYLES: React.CSSProperties = {
   gap: '8px'
 }
 
-// Returns select styles based on connection state (disabled when connected)
-const getSelectStyles = (isConnected: boolean): React.CSSProperties => ({
+// Returns select styles based on availability
+const getSelectStyles = (disabled: boolean): React.CSSProperties => ({
   padding: '5px 10px',
   fontSize: '14px',
   border: '1px solid #ccc',
   borderRadius: '4px',
   backgroundColor: '#fff',
-  opacity: isConnected ? 0.6 : 1,
-  cursor: isConnected ? 'not-allowed' : 'pointer'
+  opacity: disabled ? 0.6 : 1,
+  cursor: disabled ? 'not-allowed' : 'pointer'
 })
 
 // Props for the EncodingOptions component
@@ -64,7 +64,7 @@ export const EncodingOptions: React.FC<IEncodingOptions> = ({
     changeEncoding(newValue)
   }
 
-  const isConnected = getConnectState() === 2
+  const disabled = getConnectState() === 1
 
   return (
     <span className={className} style={style ?? DEFAULT_CONTAINER_STYLES}>
@@ -72,9 +72,9 @@ export const EncodingOptions: React.FC<IEncodingOptions> = ({
       <select
         value={value}
         className={selectClassName}
-        style={selectStyle ?? getSelectStyles(isConnected)}
+        style={selectStyle ?? getSelectStyles(disabled)}
         onChange={onEncodingChange}
-        disabled={isConnected}
+        disabled={disabled}
       >
         <option value='1'>{t('kvm.encodingOptions.rle8')}</option>
         <option value='2'>{t('kvm.encodingOptions.rle16')}</option>
