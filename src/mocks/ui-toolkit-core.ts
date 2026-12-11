@@ -39,8 +39,7 @@ export class AMTRedirector {
 export class AMTKvmDataRedirector {
   onNewState: ((state: number) => void) | null = null
   onStateChanged:
-    | ((redirector: AMTKvmDataRedirector, state: number) => void)
-    | null = null
+    ((redirector: AMTKvmDataRedirector, state: number) => void) | null = null
   onProcessData: ((data: string) => void) | null = null
   onStart: (() => void) | null = null
   onError: (() => void) | null = null
@@ -98,6 +97,7 @@ export class MouseHelper {
   mousedown(event: MouseEvent): void {}
   mouseup(event: MouseEvent): void {}
   mousemove(event: MouseEvent): void {}
+  UnGrabMouseInput(): void {}
 }
 
 export class KeyBoardHelper {
