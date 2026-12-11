@@ -46,6 +46,7 @@ export interface PureCanvasProps {
   mouseUp: (event: React.MouseEvent) => void // Mouse button release handler
   mouseMove?: (event: React.MouseEvent) => void // React mouse movement handler
   nativeMouseMove?: (event: MouseEvent) => void // Native mouse movement handler for KVM
+  nativeWheel?: (event: WheelEvent) => void // Cancelable wheel events for remote scrolling
   canvasHeight: string // Canvas display height (CSS value, e.g., '480px')
   canvasWidth: string // Canvas display width (CSS value, e.g., '100%')
   className?: string // Custom CSS class for canvas
@@ -60,6 +61,7 @@ export const PureCanvas: React.FC<PureCanvasProps> = memo(
     mouseUp,
     mouseMove,
     nativeMouseMove,
+    nativeWheel,
     canvasHeight,
     canvasWidth,
     className,
@@ -92,6 +94,13 @@ export const PureCanvas: React.FC<PureCanvasProps> = memo(
       canvas.addEventListener('mousemove', nativeMouseMove)
       return () => canvas.removeEventListener('mousemove', nativeMouseMove)
     }, [nativeMouseMove])
+
+    useEffect(() => {
+      const canvas = canvasRef.current
+      if (canvas == null || nativeWheel == null) return
+      canvas.addEventListener('wheel', nativeWheel, { passive: false })
+      return () => canvas.removeEventListener('wheel', nativeWheel)
+    }, [nativeWheel])
 
     // Prevents right-click context menu from appearing on the canvas
     const handleContextMenu = (e: React.MouseEvent): boolean => {
