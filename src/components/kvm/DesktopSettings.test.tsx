@@ -93,12 +93,12 @@ describe('DesktopSettings', () => {
    * Connection state is passed down to child components
    *
    * Child components like EncodingOptions need to know the
-   * connection state to disable themselves when connected.
+   * connection state to disable themselves while connecting.
    * This test verifies the state flows correctly through the
    * component hierarchy.
    */
   it('should pass getConnectState to EncodingOptions', () => {
-    mockGetConnectState.mockReturnValue(2) // Connected state
+    mockGetConnectState.mockReturnValue(1) // Connecting state
 
     render(
       <DesktopSettings
@@ -107,7 +107,7 @@ describe('DesktopSettings', () => {
       />
     )
 
-    // Select should be disabled when connected
+    // Select should be disabled while connecting
     // This proves getConnectState was passed to EncodingOptions
     expect(screen.getByRole('combobox')).toBeDisabled()
   })

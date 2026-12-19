@@ -21,6 +21,7 @@ it('forwards a native move once with the shared 33 ms limiter and releases it on
   const release = vi.spyOn(MouseHelper.prototype, 'UnGrabMouseInput')
   try {
     const { unmount } = render(<KVM {...props} mouseDebounceTime={5} />)
+    fireEvent.click(screen.getByRole('button', { name: 'kvm.connect' }))
     const canvas = screen.getByTestId('pure-canvas-testid')
     fireEvent.mouseMove(canvas, { clientX: 10, clientY: 20 })
     expect(move).toHaveBeenCalledTimes(1)
