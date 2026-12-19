@@ -47,7 +47,7 @@ const DEFAULT_CONTAINER_STYLES: React.CSSProperties = {
 export interface KVMProps {
   deviceId: string | null // Target AMT device GUID
   mpsServer: string | null // MPS server URL
-  mouseDebounceTime: number // Debounce time (ms) for mouse movement events
+  mouseDebounceTime?: number // Minimum interval between pointer moves, at least 33 ms
   canvasHeight: string // Canvas height (CSS value)
   canvasWidth: string // Canvas width (CSS value)
   autoConnect?: boolean // Show header with connect controls
@@ -69,7 +69,7 @@ export interface KVMProps {
 export const KVM: React.FC<KVMProps> = ({
   deviceId,
   mpsServer,
-  mouseDebounceTime,
+  mouseDebounceTime = 33,
   canvasHeight,
   canvasWidth,
   autoConnect,
@@ -106,6 +106,8 @@ export const KVM: React.FC<KVMProps> = ({
   // Handles auto-reconnect after desktop settings change.
   const OnConnectionStateChange = useCallback(
     (redirector: IKvmDataCommunicator, state: number): void => {
+      if (redirectorRef.current !== redirector) return
+      if (state === 0) mouseHelperRef.current?.UnGrabMouseInput()
       const stateNames = ['disconnected', 'connecting', 'connected']
       logger.log('KVM connection state changed:', stateNames[state] ?? state)
       setKvmstate(state)
@@ -125,6 +127,7 @@ export const KVM: React.FC<KVMProps> = ({
 
   // Cleanup function to reset all refs and clear canvas
   const cleanUp = useCallback((): void => {
+    mouseHelperRef.current?.UnGrabMouseInput()
     moduleRef.current = null
     dataProcessorRef.current = null
     redirectorRef.current = null
@@ -160,7 +163,8 @@ export const KVM: React.FC<KVMProps> = ({
     const deviceUuid: string = deviceId != null ? deviceId : ''
     const server: string =
       mpsServer != null ? mpsServer.replace('http', 'ws') : ''
-    const debounceTime = mouseDebounceTime < 200 ? 200 : mouseDebounceTime
+    const debounceTime = Math.max(33, mouseDebounceTime)
+    mouseHelperRef.current?.UnGrabMouseInput()
     const config: RedirectorConfig = {
       mode: 'kvm',
       protocol: Protocol.KVM,
@@ -316,6 +320,10 @@ export const KVM: React.FC<KVMProps> = ({
     }
   }, [deviceId, stopKVM])
 
+  const forwardMouseMove = useCallback((event: MouseEvent): void => {
+    mouseHelperRef.current?.mousemove(event)
+  }, [])
+
   // Returns current connection state for child components
   const getConnectState = useCallback(() => kvmstate, [kvmstate])
 
@@ -348,11 +356,7 @@ export const KVM: React.FC<KVMProps> = ({
         canvasWidth={canvasWidth}
         className={canvasClassName}
         style={canvasStyle}
-        mouseMove={(event) => {
-          if (mouseHelperRef.current !== null) {
-            mouseHelperRef.current.mousemove(event.nativeEvent)
-          }
-        }}
+        nativeMouseMove={forwardMouseMove}
         mouseDown={(event) => {
           if (mouseHelperRef.current !== null) {
             mouseHelperRef.current.mousedown(event.nativeEvent)
