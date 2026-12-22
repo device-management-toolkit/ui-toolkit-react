@@ -222,7 +222,7 @@ describe('KVM', () => {
    * too many position updates. A minimum value (200ms) ensures
    * reasonable performance even if a too-low value is provided.
    */
-  it('should enforce minimum mouseDebounceTime of 200', () => {
+  it('should enforce minimum mouseDebounceTime of 33', () => {
     render(<KVM {...defaultProps} mouseDebounceTime={50} />)
 
     // Component should render successfully even with low debounce time
