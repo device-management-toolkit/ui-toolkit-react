@@ -117,6 +117,9 @@ export class MouseHelper {
   mouseup(event: MouseEvent): void {}
   mousemove(event: MouseEvent): void {}
   UnGrabMouseInput(): void {}
+  wheel(event: WheelEvent): boolean {
+    return false
+  }
 }
 
 export class KeyBoardHelper {
